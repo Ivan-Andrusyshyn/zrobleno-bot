@@ -27,7 +27,14 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
       <section class="stats">
         <div class="stat"><b>@if (streak() > 0) {🔥 }{{ streak() }}</b><span>{{ daysWord(streak()) }} поспіль</span></div>
         <div class="stat"><b>{{ pct() }}%</b><span>виконано</span></div>
-        <div class="stat"><b>{{ count('done') }}/{{ count('min') }}/{{ count('miss') }}</b><span>✅ / 🟨 / ❌</span></div>
+        <div class="stat" [attr.aria-label]="'Зроблено ' + count('done') + ', мінімум ' + count('min') + ', пропусків ' + count('miss')">
+          <div class="mix" aria-hidden="true">
+            <i class="sq done" title="✅ зроблено">{{ count('done') }}</i>
+            <i class="sq min" title="🟨 мінімум">{{ count('min') }}</i>
+            <i class="sq miss" title="❌ пропуск">{{ count('miss') }}</i>
+            <span>✅</span><span>🟨</span><span>❌</span>
+          </div>
+        </div>
       </section>
 
       <div class="tabs" role="tablist" aria-label="Вигляд">
@@ -78,6 +85,12 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     .stat { background: var(--card); border-radius: 16px; padding: 14px 12px; display: grid; gap: 2px; text-align: center; }
     .stat b { font-size: 22px; font-weight: 800; }
     .stat span { font-size: 12px; color: var(--muted); }
+    .mix { display: grid; grid-template-columns: repeat(3, 26px); justify-content: center; column-gap: 5px; row-gap: 3px; justify-items: center; }
+    .mix span { font-size: 11px; }
+    .sq { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 14px; }
+    .sq.done { background: var(--done); color: #0b0b0b; }
+    .sq.min { background: var(--min); color: #0b0b0b; }
+    .sq.miss { background: #2a2a2a; color: #fff; }
     .info { margin: 24px 0 0; display: grid; gap: 4px; background: var(--card); border-radius: 16px; padding: 16px; }
     dt { color: var(--muted); font-size: 13px; }
     dd { margin: 0 0 10px; font-size: 16px; }

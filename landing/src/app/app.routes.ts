@@ -3,7 +3,7 @@ import { Home } from './home';
 import { ParticipantPage } from './participant';
 
 export const routes: Routes = [
-  { path: '', component: Home, title: 'Зроблено. — учасники' },
-  { path: 'p/:id', component: ParticipantPage, title: 'Зроблено. — учасник' },
+  { path: '', component: Home, title: 'Дисципліна · Звички — учасники' },
+  { path: 'p/:id', component: ParticipantPage, title: 'Дисципліна · Звички — учасник' },
   { path: '**', redirectTo: '' },
 ];

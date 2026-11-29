@@ -12,8 +12,9 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
   imports: [RouterLink, DayGrid, Rules, GroupProgress],
   template: `
     <section class="hero">
-      <p class="eyebrow">30-денний челендж звичок</p>
-      <h1>Зроблено<span class="dot">.</span></h1>
+      <img class="logo" src="/bear.png" alt="" width="104" height="104" />
+      <h1>Дисципліна · Звички</h1>
+      <span class="pill">30 днів челендж</span>
       <p class="lead">Потроху, але щодня.</p>
     </section>
 
@@ -88,11 +89,11 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     @if (data.isDemo()) { <p class="note">Демо-дані. Справжні відмітки зʼявляться після підключення бота.</p> }
   `,
   styles: `
-    .hero { padding: 28px 0 8px; }
-    .eyebrow { margin: 0 0 6px; color: var(--accent); font-weight: 700; font-size: 13px; letter-spacing: .12em; text-transform: uppercase; }
-    h1 { margin: 0; font-size: clamp(56px, 18vw, 120px); line-height: .95; letter-spacing: -0.04em; font-weight: 800; }
-    .dot { color: var(--accent); }
-    .lead { margin: 10px 0 0; color: var(--muted); font-size: 18px; }
+    .hero { padding: 28px 0 8px; display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .logo { width: 104px; height: 104px; border-radius: 50%; box-shadow: 0 0 0 1px #2a2329, 0 8px 30px rgba(240, 187, 203, .12); }
+    h1 { margin: 16px 0 0; font-size: clamp(28px, 8.4vw, 48px); line-height: 1.1; letter-spacing: -0.02em; font-weight: 800; }
+    .pill { margin-top: 12px; background: #f0bbcb; color: #1f1a20; font-weight: 600; font-size: 15px; padding: 6px 16px; border-radius: 999px; }
+    .lead { margin: 12px 0 0; color: var(--muted); font-size: 16px; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 24px 0 16px; }
     .stat { background: var(--card); border-radius: 16px; padding: 14px 12px; display: grid; gap: 2px; }
     .stat b { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
