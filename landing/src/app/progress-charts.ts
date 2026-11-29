@@ -25,6 +25,7 @@ const TZ = 'Europe/Kiev';
           <div class="goal" role="img" [attr.aria-label]="'Зараховано ' + f.got + ' з ' + f.need + ' потрібних; лишилось днів ' + f.left">
             <div class="g-reach" [style.left.%]="pct(f.got, f.span)" [style.width.%]="pct(f.left, f.span)"></div>
             <div class="g-fill" [style.width.%]="pct(f.got, f.span)"></div>
+            <img class="g-bear" [class.won]="f.passed" src="/bear.png" alt="" [style.left.%]="pct(f.got, f.span)" />
             <div class="g-mark" [style.left.%]="pct(f.need, f.span)"><span>🏆 {{ f.need }}</span></div>
           </div>
           <div class="g-ax"><span>0</span><span><i class="g-k"></i> дні, що ще попереду</span><span>{{ f.span }}</span></div>
@@ -187,13 +188,18 @@ const TZ = 'Europe/Kiev';
     .tdot { fill: var(--done); stroke: var(--card); stroke-width: 2; }
     .pt:hover .tdot { stroke: #fff; }
     .empty { position: absolute; inset: 40% 0 auto; text-align: center; }
-    .goal { position: relative; height: 14px; margin: 26px 0 0; border-radius: 4px; background: #1f1f1f; }
+    .goal { position: relative; height: 14px; margin: 30px 8px 0; border-radius: 4px; background: #1f1f1f; }
+    .g-bear { position: absolute; top: 50%; width: 30px; height: 30px; transform: translate(-50%, -50%); z-index: 2;
+              border-radius: 50%; box-shadow: 0 0 0 2px #141414; transition: left .6s ease; }
+    .g-bear.won { animation: hop 1.6s ease-in-out infinite; }
+    @keyframes hop { 0%, 100% { transform: translate(-50%, -50%); } 50% { transform: translate(-50%, -75%); } }
+    @media (prefers-reduced-motion: reduce) { .g-bear { transition: none; } .g-bear.won { animation: none; } }
     .g-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; background: var(--done); }
     .g-reach { position: absolute; top: 0; bottom: 0; border-radius: 4px;
                background: repeating-linear-gradient(135deg, #2c2c2c 0 4px, #1f1f1f 4px 8px); }
     .g-mark { position: absolute; top: -6px; bottom: -6px; width: 2px; margin-left: -1px; background: #fff; border-radius: 1px; }
     .g-mark span { position: absolute; bottom: calc(100% + 2px); left: 50%; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; }
-    .g-ax { display: flex; justify-content: space-between; font-size: 10px; color: #8a8a8a; margin-top: 4px; }
+    .g-ax { display: flex; justify-content: space-between; font-size: 10px; color: #8a8a8a; margin-top: 14px; }
     .g-k { display: inline-block; width: 12px; height: 8px; border-radius: 2px; vertical-align: middle; background: repeating-linear-gradient(135deg, #3a3a3a 0 3px, #1f1f1f 3px 6px); }
     .g-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
     .g-tiles div { background: #1b1b1b; border-radius: 10px; padding: 8px; display: grid; gap: 2px; text-align: center; }

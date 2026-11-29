@@ -37,6 +37,13 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
         </div>
       </section>
 
+      @if (nudge(); as n) {
+        <div class="nudge" [class]="'nudge ' + n.kind" role="status">
+          <img src="/bear.png" alt="" width="44" height="44" />
+          <p><b>{{ n.title }}</b><span>{{ n.text }}</span></p>
+        </div>
+      }
+
       <div class="tabs" role="tablist" aria-label="Вигляд">
         <button type="button" role="tab" [attr.aria-selected]="tab() === 'days'" [class.on]="tab() === 'days'" (click)="tab.set('days')">📅 Дні</button>
         <button type="button" role="tab" [attr.aria-selected]="tab() === 'charts'" [class.on]="tab() === 'charts'" (click)="tab.set('charts')">📈 Графіки</button>
@@ -85,6 +92,14 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     .stat { background: var(--card); border-radius: 16px; padding: 14px 12px; display: grid; gap: 2px; text-align: center; }
     .stat b { font-size: 22px; font-weight: 800; }
     .stat span { font-size: 12px; color: var(--muted); }
+    .nudge { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 14px; margin: -8px 0 20px; }
+    .nudge img { flex: none; border-radius: 50%; }
+    .nudge p { margin: 0; display: grid; gap: 2px; }
+    .nudge b { font-size: 15px; } .nudge span { font-size: 13px; color: var(--muted); }
+    .nudge.wait { box-shadow: inset 0 0 0 1px #f0bbcb55; }
+    .nudge.wait img { animation: nod 2.4s ease-in-out infinite; }
+    @keyframes nod { 0%, 100% { transform: rotate(0); } 25% { transform: rotate(-8deg); } 75% { transform: rotate(8deg); } }
+    @media (prefers-reduced-motion: reduce) { .nudge.wait img { animation: none; } }
     .mix { display: grid; grid-template-columns: repeat(3, 26px); justify-content: center; column-gap: 5px; row-gap: 3px; justify-items: center; }
     .mix span { font-size: 11px; }
     .sq { width: 26px; height: 26px; border-radius: 7px; display: grid; place-items: center; font-style: normal; font-weight: 800; font-size: 14px; }
@@ -137,6 +152,17 @@ export class ParticipantPage {
   id = input.required<string>();
 
   day = computed(() => this.data.challenge().currentDay);
+
+  /** ведмедик про сьогоднішній день: чекає відмітку або радіє */
+  nudge = computed(() => {
+    const p = this.p(), d = this.day(), total = this.data.challenge().totalDays;
+    if (!p || d < 1 || d > total || d < (p.startDay ?? 1)) return null;
+    const s = p.days[d - 1];
+    if (s === 'done') return { kind: 'ok', title: `День ${d} — зроблено! 💗`, text: 'Ведмедик пишається. До завтра!' };
+    if (s === 'min') return { kind: 'ok', title: `День ${d} — мінімум є 💛`, text: 'Мінімум теж перемога. До завтра!' };
+    if (s === 'miss') return { kind: 'miss', title: 'Сьогодні пропуск — буває', text: 'Завтра новий день. Ведмедик вірить у тебе 💗' };
+    return { kind: 'wait', title: 'Сьогодні ще без відмітки', text: `Ведмедик чекає ✅ або 🟨 під постом «День ${d}»` };
+  });
   p = computed(() => this.data.byId(Number(this.id())));
   streak = computed(() => (this.p() ? currentStreak(this.p()!, this.day()) : 0));
   tab = signal<'days' | 'charts'>('days');
