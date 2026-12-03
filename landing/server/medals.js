@@ -89,7 +89,7 @@ export async function afterCheckin(env, db, api, userId, chatId, messageId) {
   if (!on || !instant.length) return null;
   const text = medalMessage(p, instant, r, SITE(env));
   await api.send(chatId, text, {
-    reply_parameters: { message_id: messageId, allow_sending_without_reply: true },
+    ...(messageId ? { reply_parameters: { message_id: messageId, allow_sending_without_reply: true } } : {}), // кнопка — без відповіді
     link_preview_options: { is_disabled: true },
   });
   return text;

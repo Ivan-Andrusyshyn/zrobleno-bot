@@ -106,9 +106,9 @@ const joinDayOf = (env) => (startDate, joinedAt) => dayNumber(startDate, todayYm
 
 /**
  * Записати відмітку (з коментаря або кнопки): ті самі правила для обох.
- * replyTo — повідомлення, на яке бот відповість медаллю (коментар людини або коментар з кнопками).
+ * Медаль: відповіддю на коментар людини; з кнопки — відповіддю на сам пост дня (він не зникає, на відміну від коментаря з кнопками).
  */
-async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note, text, msgId, when, chatId, replyTo }) {
+async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note, text, msgId, when, chatId, bump = false }) {
   // адмінів не рахуємо — можна спокійно перевіряти кнопки й відмітки
   if (((await gdb.all()).admins || []).map(String).includes(String(from.id))) return { ok: false, code: "admin", reason: "адмін — не рахую як учасника" };
   if (st.status === "closed") return { ok: false, code: "closed", reason: `потік «${st.name}» уже закрито` };
@@ -125,9 +125,10 @@ async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note
   await seedAwards(db, s, env).catch((e) => console.error("medals seed", e));
   await db.saveCheckin(from.id, day, status, note, (text || "").slice(0, 1000), msgId);
   // список під кнопками цього дня (якщо кнопки є)
-  await refreshDayButtons(api, db, st.id, chatId, day).catch((e) => console.error("buttons refresh", e));
-  // нова медаль → привітання відповіддю (якщо /medals on); помилка тут не ламає відмітку
-  await afterCheckin(env, db, api, from.id, chatId, replyTo ?? msgId).catch((e) => console.error("medals", e));
+  await refreshDayButtons(api, db, st.id, chatId, day, { bump }).catch((e) => console.error("buttons refresh", e));
+  // нова медаль → привітання (якщо /medals on): на коментар — відповіддю; з кнопки — відповіддю на пост дня
+  const replyTo = msgId ?? (await db.dayThread(chatId, day).catch(() => null));
+  await afterCheckin(env, db, api, from.id, chatId, replyTo).catch((e) => console.error("medals", e));
   return { ok: true };
 }
 
@@ -155,7 +156,7 @@ async function handleDayButton(cq, db, api, env) {
   const s = await v.all();
   const r = await recordCheckin({
     env, api, gdb: db, db: v, st, s, from: cq.from, day: b.day, status: b.status, note: null,
-    text: statusText(b.status), msgId: null, when: Math.floor(Date.now() / 1000), chatId, replyTo: cq.message.message_id,
+    text: statusText(b.status), msgId: null, when: Math.floor(Date.now() / 1000), chatId, bump: true,
   });
   if (!r.ok) {
     await skip(db, `кнопка: ${r.reason}`, { text: statusText(b.status) });

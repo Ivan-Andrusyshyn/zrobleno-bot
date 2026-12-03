@@ -469,26 +469,43 @@ test("📌 кнопки під постом дня: вимкнено за зам
     assert.equal(btnMsgs().length, 1);
     assert.match(lastMenu().text, /кнопки вже є/);
 
-    // учасниця натискає ✅
-    const press = (data, from) => upd({ callback_query: { id: "q" + Math.random(), from, data, message: { message_id: realBtn, chat: { id: -100, type: "supergroup" } } } });
+    // учасниця натискає ✅ → коментар з кнопками «спускається» вниз зі звуком, старий видаляється
+    const press = async (data, from) => upd({ callback_query: { id: "q" + Math.random(), from, data, message: { message_id: await base.threadButton(-100, 2400), chat: { id: -100, type: "supergroup" } } } });
+    const lastBtnSend = () => btnMsgs().at(-1);
     await press("ck:1:24:d", { id: 7, first_name: "Оля" });
     let toast = sent.filter((x) => x.method === "answerCallbackQuery").at(-1);
     assert.equal(toast.text, "✅ День 24 зараховано!");
     let p = (await participantsPayload(env)).participants.find((x) => x.name === "Оля");
     assert.equal(p.days[23], "done");
-    let edit = sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1);
-    assert.equal(edit.message_id, realBtn);
-    assert.match(edit.text, /Відмітились \(1 з 1\):\nОля ✅/);
+    assert.equal(btnMsgs().length, 2, "новий коментар унизу");
+    assert.equal(lastBtnSend().disable_notification, undefined, "зі звуком");
+    assert.equal(lastBtnSend().reply_parameters.message_id, 2400);
+    assert.match(lastBtnSend().text, /Відмітились \(1 з 1\):\nОля ✅/);
+    assert.deepEqual(sent.filter((x) => x.method === "deleteMessage").map((x) => x.message_id), [realBtn]);
+    const btn2 = await base.threadButton(-100, 2400);
+    assert.notEqual(btn2, realBtn);
 
-    // передумала → 🟨
+    // передумала → 🟨 (за 30 хв ще не минуло) — тихо редагуємо той самий
+    at("2026-12-03T08:10:00Z");
     await press("ck:1:24:m", { id: 7, first_name: "Оля" });
     p = (await participantsPayload(env)).participants.find((x) => x.name === "Оля");
     assert.equal(p.days[23], "min");
-    assert.match(sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1).text, /Оля 🟨/);
+    assert.equal(btnMsgs().length, 2);
+    let edit = sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1);
+    assert.equal(edit.message_id, btn2);
+    assert.match(edit.text, /Оля 🟨/);
 
-    // відмітка текстом теж оновлює список
+    // відмітка текстом — лише тихе оновлення списку
     await comment(-100, 2401, 2400, "❌ сьогодні не вийшло", { id: 9, first_name: "Макс" });
+    assert.equal(btnMsgs().length, 2);
     assert.match(sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1).text, /Відмітились \(2 з 2\):\nОля 🟨 · Макс ❌/);
+
+    // через 30+ хв нове натискання → знову вниз зі звуком
+    at("2026-12-03T08:40:00Z");
+    await press("ck:1:24:d", { id: 9, first_name: "Макс" });
+    assert.equal(btnMsgs().length, 3);
+    assert.match(lastBtnSend().text, /Оля 🟨 · Макс ✅/);
+    assert.equal(sent.filter((x) => x.method === "deleteMessage").at(-1).message_id, btn2);
 
     // новенький тисне кнопку старого дня (День 1) — ні
     await press("ck:1:1:d", { id: 11, first_name: "Ніна" });
@@ -506,17 +523,18 @@ test("📌 кнопки під постом дня: вимкнено за зам
     // новий пост дня → кнопки зʼявляються самі
     at("2026-12-04T08:00:00Z");
     await post(-100, 2500, "День 25");
-    assert.equal(btnMsgs().length, 2);
+    assert.equal(btnMsgs().length, 4);
     assert.equal(btnMsgs().at(-1).reply_parameters.message_id, 2500);
+    assert.equal(btnMsgs().at(-1).disable_notification, true, "перший коментар з кнопками — тихо");
     // той самий пост ще раз (редагування) — без дубля
     await upd({ edited_message: { date: sec(), message_id: 2500, chat: { id: -100, type: "supergroup" }, is_automatic_forward: true, sender_chat: { id: -1 }, text: "День 25 (оновлено)" } });
-    assert.equal(btnMsgs().length, 2);
+    assert.equal(btnMsgs().length, 4);
 
     // вимкнути → нові пости без кнопок
     await click("bu:1");
     at("2026-12-05T08:00:00Z");
     await post(-100, 2600, "День 26");
-    assert.equal(btnMsgs().length, 2);
+    assert.equal(btnMsgs().length, 4);
   } finally { globalThis.Date = RealDate; }
 });
 

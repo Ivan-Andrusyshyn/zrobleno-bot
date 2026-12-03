@@ -51,6 +51,7 @@ const MIGRATIONS = [
   `ALTER TABLE checkins ADD COLUMN first_at TEXT`,
   `ALTER TABLE threads ADD COLUMN stream_id INTEGER`,
   `ALTER TABLE threads ADD COLUMN btn_id INTEGER`, // повідомлення бота з кнопками ✅/🟨/❌ під постом дня
+  `ALTER TABLE threads ADD COLUMN btn_at TEXT`, // коли коментар з кнопками востаннє «спускався вниз» зі звуком
 ];
 
 export const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
@@ -186,8 +187,12 @@ export async function store(db) {
       const r = await db.prepare("SELECT btn_id FROM threads WHERE chat_id = ? AND msg_id = ?").bind(String(chatId), msgId).first();
       return r?.btn_id ?? null;
     },
-    async setThreadButton(chatId, msgId, btnId) {
-      await db.prepare("UPDATE threads SET btn_id = ? WHERE chat_id = ? AND msg_id = ?").bind(btnId, String(chatId), msgId).run();
+    async threadButtonInfo(chatId, msgId) {
+      const r = await db.prepare("SELECT btn_id AS id, btn_at AS at FROM threads WHERE chat_id = ? AND msg_id = ?").bind(String(chatId), msgId).first();
+      return r?.id ? r : null;
+    },
+    async setThreadButton(chatId, msgId, btnId, at = null) {
+      await db.prepare("UPDATE threads SET btn_id = ?, btn_at = COALESCE(?, btn_at) WHERE chat_id = ? AND msg_id = ?").bind(btnId, at, String(chatId), msgId).run();
     },
     async thread(chatId, msgId) {
       return db.prepare("SELECT kind, num, created_at, stream_id AS streamId FROM threads WHERE chat_id = ? AND msg_id = ?").bind(String(chatId), msgId).first();

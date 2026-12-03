@@ -47,12 +47,34 @@ export async function postDayButtons(api, v, sid, chatId, rootId, day) {
   return r?.message_id ?? null;
 }
 
-/** Оновити список під кнопками (після відмітки кнопкою або коментарем) */
-export async function refreshDayButtons(api, v, sid, chatId, day) {
+export const BUMP_MINUTES = 30;
+
+/**
+ * Оновити список під кнопками.
+ * bump=true (натиснули кнопку): якщо востаннє «спускали» коментар понад 30 хв тому — пишемо його заново
+ * внизу обговорення ЗІ ЗВУКОМ (учасники бачать, що хтось відмітився), а старий видаляємо.
+ * Інакше (і для відміток текстом) — тихо редагуємо той самий коментар.
+ */
+export async function refreshDayButtons(api, v, sid, chatId, day, { bump = false, now = Date.now() } = {}) {
   const root = await v.dayThread(chatId, day);
-  const btn = root && (await v.threadButton(chatId, root));
-  if (!btn) return;
+  const info = root && (await v.threadButtonInfo(chatId, root));
+  if (!info) return;
+  const text = await dayButtonsText(v, day);
+  const fresh = !info.at || now - Date.parse(info.at) >= BUMP_MINUTES * 60_000;
+  if (bump && fresh) {
+    const at = new Date(now).toISOString();
+    await v.setThreadButton(chatId, root, info.id, at); // одразу «займаємо» — щоб два одночасні натискання не спустили двічі
+    const r = await api.call("sendMessage", {
+      chat_id: chatId, text, reply_markup: dayKeyboard(sid, day),
+      reply_parameters: { message_id: root, allow_sending_without_reply: true },
+    }).catch((e) => { console.error("buttons bump", e); return null; });
+    if (r?.message_id) {
+      await v.setThreadButton(chatId, root, r.message_id, at);
+      await api.call("deleteMessage", { chat_id: chatId, message_id: info.id }).catch(() => {}); // нема права — старий просто лишиться
+      return;
+    }
+  }
   await api.call("editMessageText", {
-    chat_id: chatId, message_id: btn, text: await dayButtonsText(v, day), reply_markup: dayKeyboard(sid, day),
+    chat_id: chatId, message_id: info.id, text, reply_markup: dayKeyboard(sid, day),
   }).catch(() => {}); // «message is not modified» тощо — не страшно
 }
