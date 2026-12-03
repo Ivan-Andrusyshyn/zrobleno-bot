@@ -230,6 +230,29 @@ export async function store(db) {
       await this.set({ [flag]: { at: now(), removed } });
       return removed;
     },
+    /**
+     * Разово (03.12.2026): прибрати адмінів, яких бот записав учасниками під час перевірки кнопок.
+     * Чіпає лише тих адмінів, у кого всі відмітки не раніше `since` — справжніх учасників-адмінів не зачепить.
+     */
+    async purgeTestAdminsOnce(adminIds, since = "2026-12-03T00:00:00.000Z", flag = "adminPurge1") {
+      const g = await this.all();
+      if (g[flag]) return null;
+      const removed = [];
+      for (const raw of adminIds) {
+        const uid = Number(raw);
+        if (!uid) continue;
+        const old = await db.prepare("SELECT COUNT(*) AS n FROM stream_checkins WHERE user_id = ? AND COALESCE(first_at, updated_at) < ?").bind(uid, since).first();
+        if (old?.n) continue; // відмічався раніше — це справжній учасник
+        const has = await db.prepare("SELECT COUNT(*) AS n FROM participants WHERE user_id = ?").bind(uid).first();
+        if (!has?.n) continue;
+        for (const t of ["stream_checkins", "stream_members", "stream_awards", "checkins", "awards", "participants"]) {
+          await db.prepare(`DELETE FROM ${t} WHERE user_id = ?`).bind(uid).run();
+        }
+        removed.push(uid);
+      }
+      await this.set({ [flag]: { at: now(), removed: removed.length } });
+      return removed;
+    },
     /** Скільки потоків людина пройшла (для титулів) */
     async finishedCounts() {
       const { results } = await db.prepare("SELECT user_id AS userId, COUNT(*) AS n FROM stream_members WHERE finished = 1 GROUP BY user_id").all();

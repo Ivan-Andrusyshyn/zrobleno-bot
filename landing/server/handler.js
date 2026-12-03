@@ -63,6 +63,7 @@ export async function currentView(base, env) {
 export async function participantsPayload(env) {
   const base = await store(env.DB);
   await base.cleanupEarlyCheckinsOnce(joinDayOf(env)).catch((e) => console.error("cleanup", e));
+  if (env.BOT_TOKEN) await purgeTestAdmins(base, tg(env.BOT_TOKEN), env).catch((e) => console.error("admin purge", e));
   const db = await currentView(base, env);
   if (!db) return { challenge: { startDate: null, currentDay: 0, totalDays: TOTAL_DAYS }, participants: [] };
   const s = await db.all();
@@ -108,6 +109,8 @@ const joinDayOf = (env) => (startDate, joinedAt) => dayNumber(startDate, todayYm
  * replyTo — повідомлення, на яке бот відповість медаллю (коментар людини або коментар з кнопками).
  */
 async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note, text, msgId, when, chatId, replyTo }) {
+  // адмінів не рахуємо — можна спокійно перевіряти кнопки й відмітки
+  if (((await gdb.all()).admins || []).map(String).includes(String(from.id))) return { ok: false, code: "admin", reason: "адмін — не рахую як учасника" };
   if (st.status === "closed") return { ok: false, code: "closed", reason: `потік «${st.name}» уже закрито` };
   // Не раніше, ніж за день до приходу в потік (щоб людина, яку додали на 13-й день, не відмітила «День 1»).
   // Учасники з першого дня цього не помітять; «вчора» дозволено (прийшла після півночі — відмічає вчорашній).
@@ -128,6 +131,18 @@ async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note
   return { ok: true };
 }
 
+/** Разово прибрати адмінів, яких записало під час перевірки кнопок, і оновити список під сьогоднішніми кнопками */
+async function purgeTestAdmins(db, api, env) {
+  const g = await db.all();
+  if (g.adminPurge1) return;
+  const removed = await db.purgeTestAdminsOnce(g.admins || []);
+  if (!removed?.length) return;
+  for (const st of (await db.streams()).filter((x) => x.status === "active" && x.groupId && x.startDate)) {
+    const day = dayNumber(st.startDate, todayYmd(new Date(), TIMEZONE(env)));
+    for (const d of [day - 1, day]) if (d >= 1 && d <= TOTAL_DAYS) await refreshDayButtons(api, db.forStream(st), st.id, st.groupId, d).catch(() => {});
+  }
+}
+
 /** Натискання ✅/🟨/❌ під постом дня */
 async function handleDayButton(cq, db, api, env) {
   const toast = (text) => api.call("answerCallbackQuery", { callback_query_id: cq.id, text, show_alert: false }).catch(() => {});
@@ -144,7 +159,7 @@ async function handleDayButton(cq, db, api, env) {
   });
   if (!r.ok) {
     await skip(db, `кнопка: ${r.reason}`, { text: statusText(b.status) });
-    return toast(r.code === "closed" ? "Цей потік уже завершено 🏁" : r.code === "early" ? `Цей день був до того, як ти приєднався(-лась) — відмічай з ${r.joinDay - 1}-го` : "Не вийшло");
+    return toast(r.code === "admin" ? "Ти адмін — тебе не рахую 🙂" : r.code === "closed" ? "Цей потік уже завершено 🏁" : r.code === "early" ? `Цей день був до того, як ти приєднався(-лась) — відмічай з ${r.joinDay - 1}-го` : "Не вийшло");
   }
   return toast(`${b.status === "done" ? "✅" : b.status === "min" ? "🟨" : "❌"} День ${b.day} зараховано!${b.status === "miss" ? " Завтра новий день 💗" : ""}`);
 }
@@ -152,6 +167,7 @@ async function handleDayButton(cq, db, api, env) {
 export async function handleUpdate(u, env, api = tg(env.BOT_TOKEN)) {
   let db = await store(env.DB);
   await db.cleanupEarlyCheckinsOnce(joinDayOf(env)).catch((e) => console.error("cleanup", e));
+  await purgeTestAdmins(db, api, env).catch((e) => console.error("admin purge", e));
 
   // Кнопки ✅/🟨/❌ під постом дня (для всіх учасників) або кнопки меню адміна
   if (u.callback_query) {
@@ -256,6 +272,7 @@ export async function handleUpdate(u, env, api = tg(env.BOT_TOKEN)) {
   // Реєстрація під головним постом (або будь-де, якщо є 3+ рядки)
   const reg = parseRegistration(text);
   if (reg && (thread?.kind === "info" || reg.minimum)) {
+    if (((await gdb.all()).admins || []).map(String).includes(String(m.from.id))) return skip(gdb, "анкета від адміна — не рахую як учасника", m);
     await db.touchParticipant(m.from.id, tgName);
     await db.saveProfile(m.from.id, reg);
     return;

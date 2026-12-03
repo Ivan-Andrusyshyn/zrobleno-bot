@@ -519,3 +519,51 @@ test("📌 кнопки під постом дня: вимкнено за зам
     assert.equal(btnMsgs().length, 2);
   } finally { globalThis.Date = RealDate; }
 });
+
+test("адмінів не рахуємо: кнопка → «Ти адмін»; ✅ коментарем і анкета — пропуск; разове прибирання тестових відміток адміна", async () => {
+  useClock();
+  try {
+    const { env, sent, upd, addBot, pm, post, comment, click } = await setup();
+    await addBot(-100, "Основна");
+    await pm("/date 10.11.2026");
+    at("2026-11-10T08:00:00Z");
+    await post(-100, 100, "День 1");
+    await comment(-100, 101, 100, "✅", { id: 7, first_name: "Оля" });
+    at("2026-12-03T08:00:00Z");
+    await post(-100, 2400, "День 24");
+    await click("bu:1");
+    const base = await store(env.DB);
+    const btn = await base.threadButton(-100, 2400);
+    const press = (data, from) => upd({ callback_query: { id: "q" + Math.random(), from, data, message: { message_id: btn, chat: { id: -100, type: "supergroup" } } } });
+
+    await press("ck:1:24:d", { id: 42, first_name: "Іван" });
+    assert.equal(sent.filter((x) => x.method === "answerCallbackQuery").at(-1).text, "Ти адмін — тебе не рахую 🙂");
+    await comment(-100, 2401, 2400, "✅ зробив", { id: 42, first_name: "Іван" });
+    await comment(-100, 2402, 2400, "1. Іван\n2. Біг\n3. 10 хв\n4. Для себе", { id: 42, first_name: "Іван" });
+    const names = (await participantsPayload(env)).participants.map((x) => x.name);
+    assert.deepEqual(names, ["Оля"]);
+
+    // учасниця далі нормально
+    await press("ck:1:24:d", { id: 7, first_name: "Оля" });
+    assert.equal(sent.filter((x) => x.method === "answerCallbackQuery").at(-1).text, "✅ День 24 зараховано!");
+  } finally { globalThis.Date = RealDate; }
+});
+
+test("разове прибирання адміна: лише якщо всі його відмітки з 03.12; справжній учасник-адмін не чіпається", async () => {
+  __resetSchemaForTests();
+  const { fakeD1: f } = await import("./fake-d1.js");
+  const DB = f();
+  const base = await store(DB);
+  const sid = await base.createStream({ name: "Листопад 2026", groupId: "-1", groupTitle: "Г", startDate: "2026-11-10" });
+  const v = base.forStream(await base.stream(sid));
+  const clock = (iso) => { globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [RealDate.parse(iso)])); } static now() { return RealDate.parse(iso); } }; };
+  clock("2026-11-15T08:00:00Z"); await v.touchParticipant(50, "Старий адмін"); await v.saveCheckin(50, 6, "done", null, "✅", 1);
+  clock("2026-12-03T19:20:00Z"); await v.touchParticipant(42, "Іван"); await v.saveCheckin(42, 24, "done", null, "✅ зроблено", null);
+  await v.touchParticipant(7, "Оля"); await v.saveCheckin(7, 24, "done", null, "✅", 2);
+  await base.set({ admins: ["42", "50"] });
+  assert.deepEqual(await base.purgeTestAdminsOnce(["42", "50"]), [42]);
+  assert.equal(await base.purgeTestAdminsOnce(["42", "50"]), null);
+  const { people } = await v.participantsWithCheckins();
+  assert.deepEqual(people.map((p) => p.userId).sort((a, b) => a - b), [7, 50]);
+  globalThis.Date = RealDate;
+});
