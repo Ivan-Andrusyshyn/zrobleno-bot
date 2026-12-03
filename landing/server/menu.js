@@ -8,6 +8,7 @@ import { monthName } from "./store.js";
 import { weekSummaryText, postWeek, WEEK_DAYS, currentDayOf } from "./weekly.js";
 import { medalsReport, seedAwards, SITE } from "./medals.js";
 import { postDayButtons } from "./buttons.js";
+import { QUESTIONS, QUESTION_HOUR, questionKey } from "./question.js";
 
 const WEEKS = Math.floor(TOTAL_DAYS / WEEK_DAYS);
 const btn = (text, data) => ({ text, callback_data: data });
@@ -74,6 +75,7 @@ async function screenStream(db, id, env) {
       btn("📊 Статус", `st:${id}`), btn("📅 Тиждень", `w:${id}`),
       btn("🏅 Медалі", `md:${id}`), btn("⚙️ Дата старту", `dt:${id}`),
       btn("➕ Додати учасника", `a:${id}`), btn("📌 Кнопки", `bt:${id}`),
+      wide(btn("🐻 Питання дня", `qd:${id}`)),
       wide(btn("🏁 Закрити потік", `c:${id}`)),
       wide(btn("← Усі потоки", "h")),
     ]),
@@ -288,6 +290,28 @@ async function screenButtons(db, id, note = "") {
   };
 }
 
+// ---- 🐻 питання дня
+async function screenQuestion(db, id, env) {
+  const g = await db.all();
+  const on = g.dailyQuestion === true;
+  const q = g[questionKey(id)] || {};
+  const asked = Object.keys(q.lastAsked || {}).length;
+  return {
+    text: [
+      `🐻 Питання дня — ${on ? "🟢 увімкнено" : "⚪ вимкнено"}`,
+      "",
+      `Раз на день після ${QUESTION_HOUR}:00 я тегаю під постом дня одного учасника, який сьогодні вже відмітився ✅ або 🟨, і ставлю йому питання (${QUESTIONS.length} загальних, по колу без повторів).`,
+      "Черга: спершу ті, кого ще не питала, далі — кого питала найдавніше. Тих, хто сьогодні не відмітився, не чіпаю. Адмінів — теж.",
+      "Спрацьовую від першої активності в групі після " + QUESTION_HOUR + ":00 (відмітка, коментар, кнопка).",
+      ...(q.last ? ["", `Останнє питання: ${q.last === today(env) ? "сьогодні" : q.last}. Уже отримали питання: ${asked}.`] : []),
+    ].join("\n"),
+    kb: rows([
+      wide(btn(on ? "⏸ Вимкнути питання" : "✅ Увімкнути питання", `qt:${id}`)),
+      wide(btn("← Назад", `s:${id}`)),
+    ]),
+  };
+}
+
 // ---- ➕ додати учасника вручну: переслане повідомлення людини → анкета → підтвердження
 const ADD_ASK = "Перешли мені будь-яке повідомлення цієї людини — з групи чи з особистих.\nЗ нього я візьму її Telegram, щоб її відмітки в групі зараховувались саме їй.";
 const profileText = (p) => [`1. ${p.name}`, `2. ${p.habit}`, `3. ${p.minimum}`, `4. ${p.why}`].join("\n");
@@ -380,6 +404,11 @@ export async function handleCallback(cq, db, api, env) {
     }
     case "md": return go(await screenMedals(db, id, env));
     case "bt": return go(await screenButtons(db, id));
+    case "qd": return go(await screenQuestion(db, id, env));
+    case "qt": {
+      await db.set({ dailyQuestion: (await db.all()).dailyQuestion !== true });
+      return go(await screenQuestion(db, id, env));
+    }
     case "bu": {
       const st = await db.stream(id);
       if (!st) return go(await screenHome(db, env));
