@@ -7,6 +7,7 @@ import {
 import { monthName } from "./store.js";
 import { weekSummaryText, postWeek, WEEK_DAYS, currentDayOf } from "./weekly.js";
 import { medalsReport, seedAwards, SITE } from "./medals.js";
+import { postDayButtons } from "./buttons.js";
 
 const WEEKS = Math.floor(TOTAL_DAYS / WEEK_DAYS);
 const btn = (text, data) => ({ text, callback_data: data });
@@ -72,7 +73,7 @@ async function screenStream(db, id, env) {
     kb: rows([
       btn("📊 Статус", `st:${id}`), btn("📅 Тиждень", `w:${id}`),
       btn("🏅 Медалі", `md:${id}`), btn("⚙️ Дата старту", `dt:${id}`),
-      wide(btn("➕ Додати учасника", `a:${id}`)),
+      btn("➕ Додати учасника", `a:${id}`), btn("📌 Кнопки", `bt:${id}`),
       wide(btn("🏁 Закрити потік", `c:${id}`)),
       wide(btn("← Усі потоки", "h")),
     ]),
@@ -266,6 +267,27 @@ function screenNewConfirm(draft) {
   };
 }
 
+// ---- 📌 кнопки ✅/🟨/❌ під постами днів
+async function screenButtons(db, id, note = "") {
+  const st = await db.stream(id);
+  const on = (await db.all()).dayButtons === true;
+  return {
+    text: [
+      `📌 Кнопки під постами — ${on ? "🟢 увімкнено" : "⚪ вимкнено"}`,
+      "",
+      "Під кожним новим постом «День N» я пишу один коментар з кнопками ✅ Зроблено · 🟨 Мінімум · ❌ Пропуск.",
+      "Хто натиснув — тому й зараховую день (ті самі правила, що й для коментарів). У цьому ж коментарі оновлюю список, хто вже відмітився.",
+      "Відмітки текстом у коментарях працюють як і раніше.",
+      ...(note ? ["", note] : []),
+    ].join("\n"),
+    kb: rows([
+      wide(btn(on ? "⏸ Вимкнути кнопки" : "✅ Увімкнути кнопки", `bu:${id}`)),
+      wide(btn("← Назад", `s:${id}`)),
+    ]),
+    st,
+  };
+}
+
 // ---- ➕ додати учасника вручну: переслане повідомлення людини → анкета → підтвердження
 const ADD_ASK = "Перешли мені будь-яке повідомлення цієї людини — з групи чи з особистих.\nЗ нього я візьму її Telegram, щоб її відмітки в групі зараховувались саме їй.";
 const profileText = (p) => [`1. ${p.name}`, `2. ${p.habit}`, `3. ${p.minimum}`, `4. ${p.why}`].join("\n");
@@ -357,6 +379,25 @@ export async function handleCallback(cq, db, api, env) {
       return go({ text: r.posted ? `Опубліковано підсумок ${y}-го тижня ✅${r.underDayPost ? "" : " (поста дня не знайшов — написав просто в групу)"}` : `Не опубліковано: ${r.reason}`, kb: rows([wide(btn("← До потоку", `s:${id}`))]) });
     }
     case "md": return go(await screenMedals(db, id, env));
+    case "bt": return go(await screenButtons(db, id));
+    case "bu": {
+      const st = await db.stream(id);
+      if (!st) return go(await screenHome(db, env));
+      const on = (await db.all()).dayButtons !== true;
+      await db.set({ dayButtons: on });
+      let note = on ? "Кнопки зʼявлятимуться під кожним новим постом дня." : "Нові кнопки більше не зʼявлятимуться. Ті, що вже є, працюють далі.";
+      // одразу під сьогоднішнім постом, якщо він уже є
+      if (on && st.groupId && st.startDate && st.status !== "closed") {
+        const day = dayNumber(st.startDate, today(env));
+        const v = db.forStream(st);
+        const root = day >= 1 && day <= TOTAL_DAYS ? await v.dayThread(st.groupId, day) : null;
+        if (root) {
+          const sent = await postDayButtons(api, v, st.id, st.groupId, root, day).catch((e) => { console.error("buttons", e); return null; });
+          note = sent ? `Додала кнопки під пост «День ${day}» ✅` : `Під постом «День ${day}» кнопки вже є.`;
+        }
+      }
+      return go(await screenButtons(db, id, note));
+    }
     case "mt": {
       const st = await db.stream(id);
       const v = db.forStream(st);

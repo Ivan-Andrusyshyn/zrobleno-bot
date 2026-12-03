@@ -50,6 +50,7 @@ const SCHEMA = [
 const MIGRATIONS = [
   `ALTER TABLE checkins ADD COLUMN first_at TEXT`,
   `ALTER TABLE threads ADD COLUMN stream_id INTEGER`,
+  `ALTER TABLE threads ADD COLUMN btn_id INTEGER`, // повідомлення бота з кнопками ✅/🟨/❌ під постом дня
 ];
 
 export const MONTHS = ["Січень", "Лютий", "Березень", "Квітень", "Травень", "Червень", "Липень", "Серпень", "Вересень", "Жовтень", "Листопад", "Грудень"];
@@ -175,8 +176,18 @@ export async function store(db) {
 
     // ---------- пости каналу в групі ----------
     async saveThread(chatId, msgId, kind, num, streamId) {
-      await db.prepare("INSERT OR REPLACE INTO threads (chat_id, msg_id, kind, num, created_at, stream_id) VALUES (?, ?, ?, ?, ?, ?)")
-        .bind(String(chatId), msgId, kind, num ?? null, now(), streamId ?? null).run();
+      // як раніше «INSERT OR REPLACE», але не губимо btn_id (кнопки під постом), якщо пост прийде вдруге
+      await db.prepare(
+        "INSERT INTO threads (chat_id, msg_id, kind, num, created_at, stream_id) VALUES (?, ?, ?, ?, ?, ?) " +
+        "ON CONFLICT(chat_id, msg_id) DO UPDATE SET kind = excluded.kind, num = excluded.num, created_at = excluded.created_at, stream_id = excluded.stream_id",
+      ).bind(String(chatId), msgId, kind, num ?? null, now(), streamId ?? null).run();
+    },
+    async threadButton(chatId, msgId) {
+      const r = await db.prepare("SELECT btn_id FROM threads WHERE chat_id = ? AND msg_id = ?").bind(String(chatId), msgId).first();
+      return r?.btn_id ?? null;
+    },
+    async setThreadButton(chatId, msgId, btnId) {
+      await db.prepare("UPDATE threads SET btn_id = ? WHERE chat_id = ? AND msg_id = ?").bind(btnId, String(chatId), msgId).run();
     },
     async thread(chatId, msgId) {
       return db.prepare("SELECT kind, num, created_at, stream_id AS streamId FROM threads WHERE chat_id = ? AND msg_id = ?").bind(String(chatId), msgId).first();

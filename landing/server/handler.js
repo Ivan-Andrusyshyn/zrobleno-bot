@@ -10,6 +10,7 @@ import { afterCheckin, seedAwards, medalsReport } from "./medals.js";
 import { currentStream, streamsOfGroup, pickStreamForDate, TZ, personalStartDay } from "./streams.js";
 import { monthName } from "./store.js";
 import { handleMenuCommand, handleCallback, handleMenuText } from "./menu.js";
+import { parseButton, statusText, postDayButtons, refreshDayButtons } from "./buttons.js";
 
 const TIMEZONE = (env) => env.TIMEZONE || "Europe/Kiev";
 // Реакція 👍 на зараховану відмітку. Вимкнути: змінна REACT_ON_CHECKIN = 0
@@ -102,12 +103,61 @@ async function skip(db, reason, m) {
 /** День потоку, на який припадає момент приходу людини (joined_at) */
 const joinDayOf = (env) => (startDate, joinedAt) => dayNumber(startDate, todayYmd(new Date(joinedAt), TIMEZONE(env)));
 
+/**
+ * Записати відмітку (з коментаря або кнопки): ті самі правила для обох.
+ * replyTo — повідомлення, на яке бот відповість медаллю (коментар людини або коментар з кнопками).
+ */
+async function recordCheckin({ env, api, gdb, db, st, s, from, day, status, note, text, msgId, when, chatId, replyTo }) {
+  if (st.status === "closed") return { ok: false, code: "closed", reason: `потік «${st.name}» уже закрито` };
+  // Не раніше, ніж за день до приходу в потік (щоб людина, яку додали на 13-й день, не відмітила «День 1»).
+  // Учасники з першого дня цього не помітять; «вчора» дозволено (прийшла після півночі — відмічає вчорашній).
+  if (s.startDate) {
+    const mem = await db.member(from.id);
+    const msgDay = joinDayOf(env)(s.startDate, (when || Date.now() / 1000) * 1000); // день, коли написано коментар / натиснуто
+    const joinDay = mem?.inStream ? Math.min(msgDay, joinDayOf(env)(s.startDate, mem.joinedAt)) : msgDay;
+    if (day < joinDay - 1) return { ok: false, code: "early", joinDay, reason: `день ${day} раніше, ніж людина прийшла в потік (день ${joinDay})` };
+  }
+  await db.touchParticipant(from.id, displayName(from.first_name, from.last_name));
+  // медалі: перед першою відміткою після запуску — тихо запамʼятати вже наявні (без «залпу»)
+  await seedAwards(db, s, env).catch((e) => console.error("medals seed", e));
+  await db.saveCheckin(from.id, day, status, note, (text || "").slice(0, 1000), msgId);
+  // список під кнопками цього дня (якщо кнопки є)
+  await refreshDayButtons(api, db, st.id, chatId, day).catch((e) => console.error("buttons refresh", e));
+  // нова медаль → привітання відповіддю (якщо /medals on); помилка тут не ламає відмітку
+  await afterCheckin(env, db, api, from.id, chatId, replyTo ?? msgId).catch((e) => console.error("medals", e));
+  return { ok: true };
+}
+
+/** Натискання ✅/🟨/❌ під постом дня */
+async function handleDayButton(cq, db, api, env) {
+  const toast = (text) => api.call("answerCallbackQuery", { callback_query_id: cq.id, text, show_alert: false }).catch(() => {});
+  const b = parseButton(cq.data);
+  const chatId = cq.message?.chat?.id;
+  if (!b || !chatId || !cq.from || cq.from.is_bot) return toast("Не вийшло — спробуй ще раз");
+  const st = await db.stream(b.sid);
+  if (!st || String(st.groupId) !== String(chatId)) return toast("Ця кнопка вже не працює");
+  const v = db.forStream(st);
+  const s = await v.all();
+  const r = await recordCheckin({
+    env, api, gdb: db, db: v, st, s, from: cq.from, day: b.day, status: b.status, note: null,
+    text: statusText(b.status), msgId: null, when: Math.floor(Date.now() / 1000), chatId, replyTo: cq.message.message_id,
+  });
+  if (!r.ok) {
+    await skip(db, `кнопка: ${r.reason}`, { text: statusText(b.status) });
+    return toast(r.code === "closed" ? "Цей потік уже завершено 🏁" : r.code === "early" ? `Цей день був до того, як ти приєднався(-лась) — відмічай з ${r.joinDay - 1}-го` : "Не вийшло");
+  }
+  return toast(`${b.status === "done" ? "✅" : b.status === "min" ? "🟨" : "❌"} День ${b.day} зараховано!${b.status === "miss" ? " Завтра новий день 💗" : ""}`);
+}
+
 export async function handleUpdate(u, env, api = tg(env.BOT_TOKEN)) {
   let db = await store(env.DB);
   await db.cleanupEarlyCheckinsOnce(joinDayOf(env)).catch((e) => console.error("cleanup", e));
 
-  // Кнопки меню адміна
-  if (u.callback_query) return handleCallback(u.callback_query, db, api, env);
+  // Кнопки ✅/🟨/❌ під постом дня (для всіх учасників) або кнопки меню адміна
+  if (u.callback_query) {
+    if (u.callback_query.data?.startsWith("ck:")) return handleDayButton(u.callback_query, db, api, env);
+    return handleCallback(u.callback_query, db, api, env);
+  }
 
   // Бота зробили адміном у групі коментарів → привʼязуємо групу до потоку
   if (u.my_chat_member) {
@@ -160,7 +210,12 @@ export async function handleUpdate(u, env, api = tg(env.BOT_TOKEN)) {
       const n = dayNumber(s.startDate, todayYmd(new Date(m.date * 1000), TIMEZONE(env)));
       if (n >= 1 && n <= TOTAL_DAYS) day = n;
     }
-    await viewFor(st).saveThread(m.chat.id, m.message_id, day ? "day" : "info", day);
+    const v = viewFor(st);
+    await v.saveThread(m.chat.id, m.message_id, day ? "day" : "info", day);
+    // кнопки під постом дня — якщо адмін увімкнув для цього потоку
+    if (day && u.message && st.status !== "closed" && (await v.all()).dayButtons === true) {
+      await postDayButtons(api, v, st.id, m.chat.id, m.message_id, day).catch((e) => console.error("buttons", e));
+    }
     return;
   }
 
@@ -188,26 +243,13 @@ export async function handleUpdate(u, env, api = tg(env.BOT_TOKEN)) {
       if (n >= 1 && n <= TOTAL_DAYS) day = n;
     }
     if (!day) return skip(db, `не вдалося визначити день (пост: ${thread?.kind ?? "невідомий"}, старт: ${s.startDate ?? "не задано"})`, m);
-    if (st.status === "closed") return skip(gdb, `потік «${st.name}» уже закрито`, m);
-    // Не раніше, ніж за день до приходу в потік (щоб людина, яку додали на 13-й день, не відмітила «День 1»).
-    // Учасники з першого дня цього не помітять; «вчора» дозволено (прийшла після півночі — відмічає вчорашній).
-    if (s.startDate) {
-      const mem = await db.member(m.from.id);
-      const msgDay = joinDayOf(env)(s.startDate, (m.date || Date.now() / 1000) * 1000); // день, коли написано коментар
-      const joinDay = mem?.inStream ? Math.min(msgDay, joinDayOf(env)(s.startDate, mem.joinedAt)) : msgDay;
-      if (day < joinDay - 1) return skip(gdb, `день ${day} раніше, ніж людина прийшла в потік (день ${joinDay})`, m);
-    }
-    await db.touchParticipant(m.from.id, tgName);
-    // медалі: перед першою відміткою після запуску — тихо запамʼятати вже наявні (без «залпу»)
-    await seedAwards(db, s, env).catch((e) => console.error("medals seed", e));
-    await db.saveCheckin(m.from.id, day, status, parseNote(text), text.slice(0, 1000), m.message_id);
+    const r = await recordCheckin({ env, api, gdb, db, st, s, from: m.from, day, status, note: parseNote(text), text, msgId: m.message_id, when: m.date, chatId: m.chat.id });
+    if (!r.ok) return skip(gdb, r.reason, m);
     if (u.message && REACT(env)) {
       await api.call("setMessageReaction", {
         chat_id: m.chat.id, message_id: m.message_id, reaction: [{ type: "emoji", emoji: "👍" }],
       }).catch(() => {});
     }
-    // нова медаль → привітання відповіддю на коментар (якщо /medals on); помилка тут не ламає відмітку
-    await afterCheckin(env, db, api, m.from.id, m.chat.id, m.message_id).catch((e) => console.error("medals", e));
     return;
   }
 

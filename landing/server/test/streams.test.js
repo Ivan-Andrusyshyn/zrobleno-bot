@@ -434,3 +434,88 @@ test("разове прибирання: відмітки до дня прихо
   assert.ok(has(5, 13));
   globalThis.Date = RealDate;
 });
+
+test("📌 кнопки під постом дня: вимкнено за замовчуванням; увімкнення ставить під сьогоднішній пост; натискання зараховує, оновлює список; правила ті самі", async () => {
+  useClock();
+  try {
+    const { env, sent, upd, addBot, pm, post, comment, click, lastMenu } = await setup();
+    await addBot(-100, "Основна");
+    await pm("/date 10.11.2026");
+    at("2026-11-10T08:00:00Z");
+    await post(-100, 100, "День 1");
+    await comment(-100, 101, 100, "✅", { id: 7, first_name: "Оля" });
+    at("2026-12-03T08:00:00Z"); // день 24
+    await post(-100, 2400, "День 24");
+    const btnMsgs = () => sent.filter((x) => x.method === "sendMessage" && String(x.chat_id) === "-100" && /відмітитись одним дотиком/.test(x.text));
+    assert.equal(btnMsgs().length, 0, "без увімкнення кнопок немає");
+
+    // адмінка: увімкнути → кнопки під сьогоднішнім постом
+    await click("bt:1");
+    assert.match(lastMenu().text, /вимкнено/);
+    await click("bu:1");
+    assert.match(lastMenu().text, /увімкнено/);
+    assert.match(lastMenu().text, /Додала кнопки під пост «День 24»/);
+    assert.equal(btnMsgs().length, 1);
+    const b = btnMsgs()[0];
+    assert.equal(b.reply_parameters.message_id, 2400);
+    assert.match(b.text, /Ще ніхто не відмітився/);
+    assert.deepEqual(b.reply_markup.inline_keyboard[0].map((k) => k.callback_data), ["ck:1:24:d", "ck:1:24:m", "ck:1:24:x"]);
+    const base = await store(env.DB);
+    const realBtn = await base.threadButton(-100, 2400);
+    assert.ok(realBtn);
+
+    // повторне увімкнення/вимкнення не дублює
+    await click("bu:1"); await click("bu:1");
+    assert.equal(btnMsgs().length, 1);
+    assert.match(lastMenu().text, /кнопки вже є/);
+
+    // учасниця натискає ✅
+    const press = (data, from) => upd({ callback_query: { id: "q" + Math.random(), from, data, message: { message_id: realBtn, chat: { id: -100, type: "supergroup" } } } });
+    await press("ck:1:24:d", { id: 7, first_name: "Оля" });
+    let toast = sent.filter((x) => x.method === "answerCallbackQuery").at(-1);
+    assert.equal(toast.text, "✅ День 24 зараховано!");
+    let p = (await participantsPayload(env)).participants.find((x) => x.name === "Оля");
+    assert.equal(p.days[23], "done");
+    let edit = sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1);
+    assert.equal(edit.message_id, realBtn);
+    assert.match(edit.text, /Відмітились \(1 з 1\):\nОля ✅/);
+
+    // передумала → 🟨
+    await press("ck:1:24:m", { id: 7, first_name: "Оля" });
+    p = (await participantsPayload(env)).participants.find((x) => x.name === "Оля");
+    assert.equal(p.days[23], "min");
+    assert.match(sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1).text, /Оля 🟨/);
+
+    // відмітка текстом теж оновлює список
+    await comment(-100, 2401, 2400, "❌ сьогодні не вийшло", { id: 9, first_name: "Макс" });
+    assert.match(sent.filter((x) => x.method === "editMessageText" && String(x.chat_id) === "-100").at(-1).text, /Відмітились \(2 з 2\):\nОля 🟨 · Макс ❌/);
+
+    // новенький тисне кнопку старого дня (День 1) — ні
+    await press("ck:1:1:d", { id: 11, first_name: "Ніна" });
+    toast = sent.filter((x) => x.method === "answerCallbackQuery").at(-1);
+    assert.match(toast.text, /до того, як ти приєднався/);
+    assert.equal((await participantsPayload(env)).participants.find((x) => x.name === "Ніна"), undefined);
+
+    // підроблена кнопка з чужої групи / чужого потоку
+    await upd({ callback_query: { id: "z", from: { id: 7, first_name: "Оля" }, data: "ck:1:24:d", message: { message_id: 5, chat: { id: -999, type: "supergroup" } } } });
+    assert.equal(sent.filter((x) => x.method === "answerCallbackQuery").at(-1).text, "Ця кнопка вже не працює");
+
+    // натискання кнопки не відкриває адмінку і не відповідає в особисті
+    assert.equal(sent.filter((x) => x.chat_id === 7 || x.chat_id === "7").length, 0);
+
+    // новий пост дня → кнопки зʼявляються самі
+    at("2026-12-04T08:00:00Z");
+    await post(-100, 2500, "День 25");
+    assert.equal(btnMsgs().length, 2);
+    assert.equal(btnMsgs().at(-1).reply_parameters.message_id, 2500);
+    // той самий пост ще раз (редагування) — без дубля
+    await upd({ edited_message: { date: sec(), message_id: 2500, chat: { id: -100, type: "supergroup" }, is_automatic_forward: true, sender_chat: { id: -1 }, text: "День 25 (оновлено)" } });
+    assert.equal(btnMsgs().length, 2);
+
+    // вимкнути → нові пости без кнопок
+    await click("bu:1");
+    at("2026-12-05T08:00:00Z");
+    await post(-100, 2600, "День 26");
+    assert.equal(btnMsgs().length, 2);
+  } finally { globalThis.Date = RealDate; }
+});
