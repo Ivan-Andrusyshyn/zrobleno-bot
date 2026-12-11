@@ -585,3 +585,48 @@ test("разове прибирання адміна: лише якщо всі �
   assert.deepEqual(people.map((p) => p.userId).sort((a, b) => a - b), [7, 50]);
   globalThis.Date = RealDate;
 });
+
+test("сайт: після закриття — результати завершеного; майбутній потік не ховає їх до старту; потім — новий; архів за ?stream", async () => {
+  useClock();
+  try {
+    const { env, addBot, pm, post, comment, click } = await setup();
+    await addBot(-100, "Основна");
+    await pm("/date 10.11.2026");
+    for (let d = 1; d <= 30; d++) {
+      at(new RealDate(RealDate.UTC(2026, 10, 9 + d, 8)).toISOString());
+      await post(-100, 100 * d, `День ${d}`);
+      await comment(-100, 100 * d + 1, 100 * d, "✅", { id: 7, first_name: "Оля" });
+      if (d <= 20) await comment(-100, 100 * d + 2, 100 * d, "✅", { id: 9, first_name: "Макс" });
+    }
+    // поки йде — без result, зі списком потоків
+    let p = await participantsPayload(env);
+    assert.equal(p.stream.status, "active");
+    assert.equal(p.participants[0].result, undefined);
+    assert.deepEqual(p.streams.map((x) => x.name), ["Листопад 2026"]);
+
+    at("2026-12-11T10:00:00Z");
+    await click("c:1"); await click("cc:1:0");
+    p = await participantsPayload(env);
+    assert.equal(p.stream.status, "closed");
+    assert.deepEqual(p.participants.map((x) => [x.name, x.result]), [["Оля", { days: 30, finished: true }], ["Макс", { days: 20, finished: false }]]);
+
+    // створили грудневий (старт 14.12) — до старту сайт усе ще показує листопадові результати
+    const base = await store(env.DB);
+    const dec = await base.createStream({ name: "Грудень 2026", groupId: "-100", groupTitle: "Основна", startDate: "2026-12-14" });
+    p = await participantsPayload(env);
+    assert.equal(p.stream.name, "Листопад 2026");
+    assert.deepEqual(p.streams.map((x) => x.name), ["Грудень 2026", "Листопад 2026"]);
+
+    // стартував грудень — за замовчуванням він; листопад — за ?stream=1
+    at("2026-12-14T08:00:00Z");
+    p = await participantsPayload(env);
+    assert.equal(p.stream.id, dec);
+    assert.equal(p.participants.length, 0);
+    p = await participantsPayload(env, 1);
+    assert.equal(p.stream.name, "Листопад 2026");
+    assert.equal(p.participants.length, 2);
+    assert.equal(p.challenge.startDate, "2026-11-10");
+    // неіснуючий потік → за замовчуванням
+    assert.equal((await participantsPayload(env, 999)).stream.id, dec);
+  } finally { globalThis.Date = RealDate; }
+});

@@ -21,6 +21,29 @@ export interface Participant {
   times?: (string | null)[];
   /** Повні тексти відміток, новіші зверху */
   comments?: CheckinComment[];
+  /** Підсумок завершеного потоку (записує бот при закритті) */
+  result?: { days: number; finished: boolean };
+}
+
+export interface StreamInfo {
+  id: number;
+  name: string;
+  status: 'active' | 'closed';
+  startDate: string | null;
+}
+
+/** Те саме правило, що в боті (server/streams.js finishRule): 80% своїх днів, якщо в потоці ≥ 14 днів */
+export function finishRule(startDay: number, total = 30): { span: number; need: number | null } {
+  const span = total - Math.max(1, startDay) + 1;
+  return { span, need: span >= 14 ? Math.ceil((span * 4) / 5) : null };
+}
+
+/** Значок підсумку для завершеного потоку: 💎 усі свої дні, 🏆 пройшов; не пройшов — нічого */
+export function finishBadge(p: Participant): { icon: string; text: string; full: string } | null {
+  if (!p.result?.finished) return null;
+  const { span } = finishRule(p.startDay ?? 1);
+  const perfect = p.result.days >= span;
+  return { icon: perfect ? '💎' : '🏆', text: `${p.result.days}/${span}`, full: perfect ? 'Усі дні без пропуску' : 'Потік пройдено' };
 }
 
 export const STATUS_ICON: Record<Exclude<DayStatus, null>, string> = { done: '✅', min: '🟨', miss: '❌' };
@@ -34,6 +57,9 @@ export interface ChallengeInfo {
 export interface ParticipantsResponse {
   challenge: ChallengeInfo;
   participants: Participant[];
+  /** Який потік показано і список усіх (для перемикача) */
+  stream?: StreamInfo;
+  streams?: StreamInfo[];
 }
 
 /** Поточна серія днів поспіль (✅ або 🟨), рахуючи від останнього дня з відміткою */

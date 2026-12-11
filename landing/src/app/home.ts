@@ -5,7 +5,7 @@ import { DayGrid } from './day-grid';
 import { Rules } from './rules';
 import { GroupProgress } from './group-progress';
 import { BONUS, firstOfDayCounts, rewardsOf } from './rewards-logic';
-import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel } from './models';
+import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, finishBadge, finishRule, lateLabel } from './models';
 
 @Component({
   selector: 'app-home',
@@ -18,10 +18,39 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
       <p class="lead">Потроху, але щодня.</p>
     </section>
 
+    @if (data.streams().length > 1) {
+      <nav class="streams" aria-label="Потоки">
+        @for (s of data.streams(); track s.id) {
+          <button type="button" class="chip" [class.on]="s.id === data.stream()?.id" [attr.aria-pressed]="s.id === data.stream()?.id" (click)="data.select(s.id)">
+            {{ s.name }}<small>{{ streamMark(s) }}</small>
+          </button>
+        }
+      </nav>
+    }
+
+    @if (data.closed() && finish(); as f) {
+      <section class="final" aria-label="Підсумок потоку">
+        <h2>🏁 «{{ data.stream()?.name }}» завершено</h2>
+        <p class="final-n">Пройшли <b>{{ f.passed.length }}</b> з {{ f.total }}@if (f.perfect) { · без жодного пропуску — {{ f.perfect }}}</p>
+        @if (f.passed.length) {
+          <ul class="finishers">
+            @for (x of f.passed; track x.id) {
+              <li><a [routerLink]="['/p', x.id]" queryParamsHandling="preserve">{{ x.badge.icon }} {{ x.name }} <small>{{ x.badge.text }}</small></a></li>
+            }
+          </ul>
+        }
+        <p class="final-note">Дякуємо всім, хто був у потоці 💗 Кожен відмічений день — уже перемога.</p>
+      </section>
+    }
+
     <section class="stats" aria-label="Статистика">
       <div class="stat"><b>{{ dayLabel() }}</b><span>день челенджу</span></div>
       <div class="stat"><b>{{ data.participants().length }}</b><span>учасників</span></div>
-      <div class="stat"><b>{{ checkedToday() }}</b><span>відмітилися сьогодні</span></div>
+      @if (data.closed()) {
+        <div class="stat"><b>{{ finish()?.passed?.length ?? 0 }}</b><span>пройшли потік</span></div>
+      } @else {
+        <div class="stat"><b>{{ checkedToday() }}</b><span>відмітилися сьогодні</span></div>
+      }
       @if (data.participants().length) {
         <app-group-progress class="wide" [participants]="data.participants()" [currentDay]="day()" [totalDays]="data.challenge().totalDays" />
       }
@@ -41,13 +70,14 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     <ul class="cards">
       @for (p of view(); track p.id) {
         <li>
-          <a class="card" [routerLink]="['/p', p.id]">
+          <a class="card" [routerLink]="['/p', p.id]" queryParamsHandling="preserve">
             <div class="top">
               <div class="avatar" aria-hidden="true">{{ p.name.charAt(0) }}</div>
               <div class="who">
                 <h2>{{ p.name }}</h2>
                 <p>{{ p.habit }}</p>
                 @if (p.late) { <p class="late">🕓 у потоці {{ p.late }}</p> }
+                @if (p.badge; as b) { <span class="fin" [attr.title]="b.full">{{ b.icon }} {{ b.text }}</span> }
                 @if (p.medal; as m) { <span class="medal" [class]="'medal ' + m.tier">{{ m.icon }} {{ m.name }}</span> }
               </div>
               <div class="streak" [attr.aria-label]="p.streak + ' ' + daysWord(p.streak) + ' поспіль'">
@@ -95,6 +125,20 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     .pill { margin-top: 12px; background: #f0bbcb; color: #1f1a20; font-weight: 600; font-size: 15px; padding: 6px 16px; border-radius: 999px; }
     .lead { margin: 12px 0 0; color: var(--muted); font-size: 16px; }
     .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 24px 0 16px; }
+    .streams { display: flex; gap: 8px; overflow-x: auto; margin: 18px 0 0; padding-bottom: 2px; scrollbar-width: none; }
+    .chip { flex: none; display: grid; gap: 1px; text-align: left; background: var(--card); color: var(--text); border: 1px solid #262626;
+            border-radius: 14px; padding: 8px 14px; font: inherit; font-weight: 700; font-size: 14px; cursor: pointer; }
+    .chip small { font-weight: 500; font-size: 11px; color: var(--muted); }
+    .chip.on { border-color: #f0bbcb; box-shadow: inset 0 0 0 1px #f0bbcb; }
+    .final { background: var(--card); border-radius: 18px; padding: 16px; margin: 18px 0 0; box-shadow: inset 0 0 0 1px #f0bbcb55; }
+    .final h2 { margin: 0; font-size: 18px; }
+    .final-n { margin: 6px 0 0; color: var(--muted); } .final-n b { color: var(--text); font-size: 18px; }
+    .finishers { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+    .finishers a { display: inline-flex; gap: 6px; align-items: baseline; background: #1b1b1b; border-radius: 999px; padding: 6px 12px;
+                   color: var(--text); text-decoration: none; font-weight: 600; font-size: 14px; }
+    .finishers small { color: var(--muted); font-weight: 500; }
+    .final-note { margin: 12px 0 0; font-size: 13px; color: var(--muted); }
+    .fin { display: inline-block; margin-top: 6px; background: #f0bbcb22; color: #f0bbcb; border-radius: 999px; padding: 3px 10px; font-size: 12px; font-weight: 700; }
     .stat { background: var(--card); border-radius: 16px; padding: 14px 12px; display: grid; gap: 2px; }
     .stat b { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; }
     .wide { grid-column: 1 / -1; }
@@ -190,8 +234,26 @@ export class Home {
         const r = rewardsOf(p, ch, firsts);
         // усі отримані: медалі «Шляху» + бонусні (тип, а не ×N) — показуємо 3 останні
         const got = [...r.path.filter((m) => m.got), ...BONUS.filter((b) => r.bonus[b.key] > 0)];
-        return { ...p, streak: currentStreak(p, d), pct: completion(p, d), late: lateLabel(p), medal: r.latest, icons: got.slice(-3).reverse(), awards: got.length };
+        return { ...p, streak: currentStreak(p, d), pct: completion(p, d), late: lateLabel(p), medal: r.latest, icons: got.slice(-3).reverse(), awards: got.length, badge: this.data.closed() ? finishBadge(p) : null };
       })
-      .sort((a, b) => b.streak - a.streak || b.pct - a.pct);
+      .sort((a, b) => (b.badge ? 1 : 0) - (a.badge ? 1 : 0) || b.streak - a.streak || b.pct - a.pct);
   });
+
+  /** Підсумок завершеного потоку: хто пройшов (як у фіналі бота; хто прийшов за < 14 днів до кінця — не рахується) */
+  finish = computed(() => {
+    if (!this.data.closed()) return null;
+    const ps = this.data.participants();
+    const passed = ps.map((p) => ({ id: p.id, name: p.name, badge: finishBadge(p) }))
+      .filter((x): x is { id: number; name: string; badge: NonNullable<ReturnType<typeof finishBadge>> } => !!x.badge)
+      .sort((a, b) => (a.badge.icon === '💎' ? 0 : 1) - (b.badge.icon === '💎' ? 0 : 1));
+    const total = ps.filter((p) => finishRule(p.startDay ?? 1).need !== null).length;
+    return { passed, total, perfect: passed.filter((x) => x.badge.icon === '💎').length };
+  });
+
+  streamMark(s: { status: string; startDate: string | null }) {
+    if (s.status === 'closed') return '✓ завершено';
+    const t = new Date().toISOString().slice(0, 10);
+    if (s.startDate && s.startDate > t) return `старт ${s.startDate.slice(8, 10)}.${s.startDate.slice(5, 7)}`;
+    return '● йде';
+  }
 }

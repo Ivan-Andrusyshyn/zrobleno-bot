@@ -7,7 +7,7 @@ import {
 } from "./parse.js";
 import { weekSummaryText, postWeek, WEEK_DAYS } from "./weekly.js";
 import { afterCheckin, seedAwards, medalsReport } from "./medals.js";
-import { currentStream, streamsOfGroup, pickStreamForDate, TZ, personalStartDay } from "./streams.js";
+import { currentStream, streamsOfGroup, pickStreamForDate, pickForSite, TZ, personalStartDay } from "./streams.js";
 import { monthName } from "./store.js";
 import { handleMenuCommand, handleCallback, handleMenuText } from "./menu.js";
 import { parseButton, statusText, postDayButtons, refreshDayButtons } from "./buttons.js";
@@ -60,13 +60,21 @@ export async function currentView(base, env) {
   return st ? base.forStream(st) : null;
 }
 
-export async function participantsPayload(env) {
+/**
+ * Дані для сайту. streamId — конкретний потік (архів); без нього — потік за замовчуванням (pickForSite).
+ * Відповідь: challenge, participants (як і раніше) + stream (який показано) + streams (список для перемикача).
+ */
+export async function participantsPayload(env, streamId = null) {
   const base = await store(env.DB);
   await base.cleanupEarlyCheckinsOnce(joinDayOf(env)).catch((e) => console.error("cleanup", e));
   if (env.BOT_TOKEN) await purgeTestAdmins(base, tg(env.BOT_TOKEN), env).catch((e) => console.error("admin purge", e));
-  const db = await currentView(base, env);
-  if (!db) return { challenge: { startDate: null, currentDay: 0, totalDays: TOTAL_DAYS }, participants: [] };
+  const list = await base.streams();
+  const today = todayYmd(new Date(), TIMEZONE(env));
+  const shown = (streamId && list.find((x) => x.id === Number(streamId) && x.startDate)) || pickForSite(list, today);
+  const db = shown ? base.forStream(shown) : null;
+  if (!db) return { challenge: { startDate: null, currentDay: 0, totalDays: TOTAL_DAYS }, participants: [], streams: [] };
   const s = await db.all();
+  const closed = shown.status === "closed";
   const { people, marks } = await db.participantsWithCheckins();
   const days = new Map(people.map((p) => [p.userId, Array(TOTAL_DAYS).fill(null)]));
   const comments = new Map(people.map((p) => [p.userId, []]));
@@ -91,7 +99,12 @@ export async function participantsPayload(env) {
       startDay: personalStartDay(p.joinedAt, s.startDate, days.get(p.userId).flatMap((v, d) => (v ? [d + 1] : [])), TIMEZONE(env)),
       times: times.get(p.userId),
       comments: comments.get(p.userId).sort((a, b) => b.day - a.day),
+      // підсумок завершеного потоку (записано ботом при закритті)
+      ...(closed && p.finished != null ? { result: { days: p.resultDays ?? 0, finished: !!p.finished } } : {}),
     })),
+    stream: { id: shown.id, name: shown.name, status: shown.status, startDate: shown.startDate || null },
+    streams: list.filter((x) => x.startDate).sort((a, b) => b.startDate.localeCompare(a.startDate))
+      .map((x) => ({ id: x.id, name: x.name, status: x.status, startDate: x.startDate })),
   };
 }
 

@@ -6,7 +6,7 @@ import { DayGrid } from './day-grid';
 import { RewardsBlock } from './rewards';
 import { ProgressCharts } from './progress-charts';
 import { firstOfDayCounts, rewardsOf } from './rewards-logic';
-import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel } from './models';
+import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, finishBadge, lateLabel } from './models';
 
 @Component({
   selector: 'app-participant',
@@ -18,6 +18,10 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
         <div class="avatar" aria-hidden="true">{{ p.name.charAt(0) }}</div>
         <h1>{{ p.name }}</h1>
         <p class="habit">{{ p.habit }}</p>
+        @if (data.closed()) {
+          @if (fin(); as f) { <p class="fin">{{ f.icon }} {{ f.full }} · {{ f.text }}</p> }
+          @else { <p class="fin quiet">«{{ data.stream()?.name }}» завершено · зараховано {{ p.result?.days ?? 0 }} {{ daysWord(p.result?.days ?? 0) }}</p> }
+        }
         @if (late()) { <p class="late">У потоці {{ late() }} — % і графіки рахуються від цього дня</p> }
         @if (rw()?.latest; as l) {
           <span class="badge" [class]="'badge ' + l.tier">{{ l.icon }} {{ l.name }}</span>
@@ -92,6 +96,8 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
     .stat { background: var(--card); border-radius: 16px; padding: 14px 12px; display: grid; gap: 2px; text-align: center; }
     .stat b { font-size: 22px; font-weight: 800; }
     .stat span { font-size: 12px; color: var(--muted); }
+    .fin { display: inline-block; margin: 8px 0 0; background: #f0bbcb22; color: #f0bbcb; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; }
+    .fin.quiet { background: #1b1b1b; color: var(--muted); font-weight: 500; }
     .nudge { display: flex; align-items: center; gap: 12px; background: var(--card); border-radius: 16px; padding: 10px 14px; margin: -8px 0 20px; }
     .nudge img { flex: none; border-radius: 50%; }
     .nudge p { margin: 0; display: grid; gap: 2px; }
@@ -136,7 +142,7 @@ import { STATUS_ICON, cleanText, completion, currentStreak, daysWord, lateLabel 
 })
 export class ParticipantPage {
   protected readonly daysWord = daysWord;
-  private data = inject(DataService);
+  protected data = inject(DataService);
   private router = inject(Router);
   private location = inject(Location);
   // прийшли зі списку → крок назад в історії: список відкриється на тому ж місці
@@ -147,20 +153,22 @@ export class ParticipantPage {
     e.preventDefault();
     const prev = this.router.lastSuccessfulNavigation()?.previousNavigation?.finalUrl;
     if (prev && this.router.serializeUrl(prev).split('?')[0] === '/') this.location.back();
-    else this.router.navigateByUrl('/'); // відкрили профіль за посиланням — звичайний перехід на головну
+    else this.router.navigate(['/'], { queryParamsHandling: 'preserve' }); // відкрили профіль за посиланням — на головну того ж потоку
   }
   id = input.required<string>();
 
   day = computed(() => this.data.challenge().currentDay);
 
   /** ведмедик про сьогоднішній день: чекає відмітку або радіє */
+  fin = computed(() => { const p = this.p(); return p ? finishBadge(p) : null; });
+
   nudge = computed(() => {
     const p = this.p(), d = this.day(), total = this.data.challenge().totalDays;
     if (!p || d < 1 || d > total || d < (p.startDay ?? 1)) return null;
     const s = p.days[d - 1];
-    if (s === 'done') return { kind: 'ok', title: `День ${d} — зроблено! 💗`, text: 'Ведмедик пишається. До завтра!' };
+    if (s === 'done') return { kind: 'ok', title: `День ${d} — зроблено! 💗`, text: 'Ведмедик радіє разом з тобою. До завтра!' };
     if (s === 'min') return { kind: 'ok', title: `День ${d} — мінімум є 💛`, text: 'Мінімум теж перемога. До завтра!' };
-    if (s === 'miss') return { kind: 'miss', title: 'Сьогодні пропуск — буває', text: 'Завтра новий день. Ведмедик вірить у тебе 💗' };
+    if (s === 'miss') return { kind: 'miss', title: 'Сьогодні пропуск — буває', text: 'Завтра новий день 💗' };
     return { kind: 'wait', title: 'Сьогодні ще без відмітки', text: `Ведмедик чекає ✅ або 🟨 під постом «День ${d}»` };
   });
   p = computed(() => this.data.byId(Number(this.id())));

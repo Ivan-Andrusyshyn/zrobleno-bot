@@ -80,6 +80,20 @@ export function pickCurrent(list, today) {
   return list.filter((s) => s.status === "closed").sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || ""))[0] ?? null;
 }
 
+/**
+ * Який потік сайт показує за замовчуванням: той, що йде → останній завершений → найближчий майбутній.
+ * (Для бота інакше — pickCurrent: там важливіше майбутній, щоб його налаштовувати.)
+ * Так між закриттям одного потоку і стартом наступного на сайті лишаються результати, а не порожній потік.
+ */
+export function pickForSite(list, today) {
+  const running = list.filter((s) => s.status === "active" && s.startDate && s.startDate <= today)
+    .sort((a, b) => b.startDate.localeCompare(a.startDate) || b.id - a.id);
+  if (running.length) return running[0];
+  const closed = list.filter((s) => s.status === "closed").sort((a, b) => (b.closedAt || "").localeCompare(a.closedAt || "") || b.id - a.id);
+  if (closed.length) return closed[0];
+  return pickCurrent(list, today);
+}
+
 export async function currentStream(base, env, now = new Date()) {
   return pickCurrent(await base.streams(), todayYmd(now, TZ(env)));
 }
